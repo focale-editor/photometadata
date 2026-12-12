@@ -171,6 +171,7 @@ void main() {
     );
     final Uint8List extension = _packet('<r:Description r:about="uuid:photo" d:title="Winter" v:private="retained"/>');
     final Uint8List merged = XmpMetadataCodec.mergeExtendedPackets(standardPacket: standard, extendedPacket: extension)!;
+    check(merged).deepEquals(extension);
     final PhotoMetadata source = XmpMetadataCodec.fromPackets(xmpPacket: merged);
     check(source.title).equals('Winter');
     final PhotoMetadata edited = XmpMetadataCodec.synchronize(source.copyWith(title: 'Snow'));

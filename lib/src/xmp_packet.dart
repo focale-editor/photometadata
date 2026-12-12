@@ -133,6 +133,23 @@ final class _XmpPacket {
     }
   }
 
+  /// Whether this graph merely points at a complete packet in JPEG extension chunks.
+  ///
+  /// Returning the original extension avoids adding a wrapper that can exceed
+  /// the packet limit and leave the caller with only an empty pointer.
+  bool get isExtensionPointer {
+    final XmlElement root = document.rootElement;
+    if (root != rdf && (root.childElements.length != 1 || root.attributes.any(_isProperty))) {
+      return false;
+    }
+    final XmlElement? description = rdf.childElements.singleOrNull;
+    if (description == null || description.name != _name('rdf:Description') || _about.isNotEmpty || description.childElements.isNotEmpty) {
+      return false;
+    }
+    final XmlAttribute? property = description.attributes.where(_isProperty).singleOrNull;
+    return property?.name == _name('xmpNote:HasExtendedXMP') && !rdf.attributes.any(_isProperty);
+  }
+
   /// Appends a second graph without losing namespaces declared on its ancestors.
   bool append(_XmpPacket extended) {
     int declarationLength = 0;

@@ -33,7 +33,7 @@ abstract final class XmpMetadataCodec {
       return standardPacket;
     }
     final _XmpPacket? standard = _XmpPacket.parse(standardPacket);
-    if (standard == null) {
+    if (standard == null || standard.isExtensionPointer) {
       return extendedPacket;
     }
     if (!standard.append(extended)) {
