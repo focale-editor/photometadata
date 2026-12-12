@@ -8,9 +8,9 @@ PhotoMetadata reads EXIF, IPTC-IIM and XMP in pure Dart. An editor can change a
 title, credit or rating in XMP while keeping camera settings, translated text
 and fields written by other applications.
 
-It works with individual metadata packets, including UTF-8 XMP sidecars. Use
-your image codec to extract and embed the packets. No image pixels, platform
-channels or native libraries are required.
+Open JPEG, PNG, WebP, classic TIFF and UTF-8 XMP sidecar files directly. The
+writer changes XMP without decoding or recompressing pixels. The same API
+works with encoded bytes in a browser. Codecs can also pass individual packets.
 
 ## Supported features
 
@@ -28,7 +28,30 @@ dart pub add photometadata
 
 For Flutter projects, use `flutter pub add photometadata`.
 
-## Usage
+## Edit a file
+
+`updateFile` reads the file once. Use `copyWith` for the fields you want to
+change. Pass `outputPath` to keep the original or omit it to update in place.
+
+```dart
+import 'package:photometadata/photometadata.dart';
+
+Future<void> main() async {
+  final PhotoMetadata saved = await PhotoMetadata.updateFile(
+    'winter.jpg',
+    (photo) => photo.copyWith(title: 'Winter light', rating: 4),
+    outputPath: 'selected.jpg',
+  );
+  print(saved.cameraModel);
+}
+```
+
+For separate steps, use `await PhotoMetadata.readFile(path)` and
+`await edited.writeFile(path)`. Writing to a new `.xmp` path creates a
+sidecar. In a browser use `PhotoMetadata.fromBytes(bytes)` and
+`edited.writeBytes(bytes)`. The encoded file must fit in memory.
+
+## Edit a packet
 
 This example adds a title, an author and a rating to a scan. The result still
 contains the lab's original `lab:scan="A17"` property.

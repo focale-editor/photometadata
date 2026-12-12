@@ -3,6 +3,8 @@ import 'dart:typed_data';
 
 import 'package:equatable/equatable.dart';
 import 'package:meta/meta.dart';
+import 'package:photometadata/src/file_stub.dart' if (dart.library.io) 'package:photometadata/src/file_io.dart' as files;
+import 'package:photometadata/src/xmp_metadata_codec.dart';
 
 part 'photometadata_json.dart';
 
@@ -228,6 +230,52 @@ final class PhotoMetadata with Equatable {
 
   /// Reads bounded descriptive values independently of their file container.
   factory PhotoMetadata.fromJson(Object? value) => _PhotoMetadataJson.fromJson(value);
+
+  /// Reads a JPEG, PNG, WebP, classic TIFF or UTF-8 XMP sidecar by signature.
+  ///
+  /// The encoded pixels are never decoded. Unsupported or corrupt containers
+  /// throw [FormatException]. On the web use this constructor with file bytes.
+  factory PhotoMetadata.fromBytes(Uint8List bytes) => PhotoContainer.open(bytes).metadata;
+
+  /// Reads an encoded image or XMP sidecar into memory on a Dart IO platform.
+  static Future<PhotoMetadata> readFile(String path) async => PhotoMetadata.fromBytes((await files.readPhoto(path))!);
+
+  /// Returns a copy of [original] with this complete set of editable fields.
+  ///
+  /// Preserves the original image, EXIF, IPTC and private XMP properties.
+  /// Use [copyWith] on the result of [PhotoMetadata.fromBytes] for a partial
+  /// edit. Unreadable or ambiguous XMP raises [FormatException].
+  Uint8List writeBytes(Uint8List original) => PhotoContainer.open(original).write(this).bytes;
+
+  /// Replaces editable fields in [path], or creates a missing `.xmp` sidecar.
+  ///
+  /// Set [outputPath] to write a copy in the same format. An existing output
+  /// file is replaced. Use [updateFile] to change only selected fields.
+  Future<PhotoMetadata> writeFile(String path, {String? outputPath}) async {
+    final Uint8List? bytes = await files.readPhoto(path, createSidecar: outputPath == null);
+    if (bytes == null) {
+      final PhotoMetadata sidecar = XmpMetadataCodec.synchronize(this);
+      await files.savePhoto(path, sidecar.xmpPacket!);
+      return sidecar;
+    }
+    return _save(PhotoContainer.open(bytes), outputPath ?? path);
+  }
+
+  /// Reads [path] once, applies [edit] and saves the synchronized metadata.
+  ///
+  /// By default the original is replaced after the new file is fully written.
+  /// Specify [outputPath] to keep the original and save a separate copy.
+  static Future<PhotoMetadata> updateFile(String path, PhotoMetadata Function(PhotoMetadata metadata) edit, {String? outputPath}) async {
+    final PhotoContainer source = PhotoContainer.open((await files.readPhoto(path))!);
+    return edit(source.metadata)._save(source, outputPath ?? path);
+  }
+
+  /// Builds the complete result before opening any output file.
+  Future<PhotoMetadata> _save(PhotoContainer source, String path) async {
+    final ({Uint8List bytes, PhotoMetadata metadata}) result = source.write(this);
+    await files.savePhoto(path, result.bytes);
+    return result.metadata;
+  }
 
   /// Whether no authored field or source packet is present.
   bool get isEmpty =>

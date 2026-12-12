@@ -25,6 +25,26 @@ void main() {
       });
     }
 
+    test('follows a HEIF Exif item offset in a $byteOrder packet', () {
+      final Uint8List raw = _exif(order);
+      for (final int skip in [0, 6]) {
+        final Uint8List item = Uint8List.fromList([0, 0, 0, skip, if (skip > 0) ...ascii.encode('Exif\x00\x00'), ...raw]);
+        check(ExifMetadataCodec.decode(item).cameraMake).equals('Sky');
+        check(ExifMetadataCodec.imageInfo(item).orientation).equals(6);
+        item[1] = 255;
+        check(ExifMetadataCodec.decode(item).cameraMake).isEmpty;
+      }
+    });
+
+    test('clears TIFF fallback fields without retaining the file as EXIF', () {
+      final Uint8List bytes = _exif(order);
+      check(PhotoMetadata.fromBytes(bytes).cameraMake).equals('Sky');
+      final PhotoMetadata result = PhotoMetadata.fromBytes(PhotoMetadata.empty.writeBytes(bytes));
+      check(result.cameraMake).isEmpty;
+      check(result.iso).isNull;
+      check(result.exifPacket).isNull;
+    });
+
     test('normalizes rendered dimensions without changing the $byteOrder original', () {
       final Uint8List original = _exif(order);
       final Uint8List output = ExifMetadataCodec.normalizeRenderedPixels(original, width: 640, height: 480)!;

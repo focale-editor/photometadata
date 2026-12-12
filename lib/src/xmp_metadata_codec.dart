@@ -1,16 +1,38 @@
 import 'dart:convert';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
+import 'package:crypto/crypto.dart';
 import 'package:photometadata/src/exif_metadata_codec.dart';
 import 'package:photometadata/src/iptc_metadata_codec.dart';
 import 'package:photometadata/src/photometadata.dart';
 import 'package:xml/xml.dart';
 import 'package:xml/xml_events.dart';
+import 'package:zcodec/zcodec.dart';
 
+part 'photo_container.dart';
+part 'photo_jpeg.dart';
+part 'photo_png.dart';
+part 'photo_tiff.dart';
+part 'photo_webp.dart';
 part 'xmp_packet.dart';
 
 /// Combines photographic metadata and edits UTF-8 XMP without decoding pixels.
 abstract final class XmpMetadataCodec {
+  /// Encodes complete JPEG APP1 segments, splitting large XMP into extensions.
+  static Iterable<Uint8List> jpegSegments(Uint8List packet) => _jpegSegments(packet);
+
+  /// Places [packet] in the first directory of a classic TIFF image.
+  ///
+  /// The caller supplies already synchronized XMP, for example after rendering.
+  static Uint8List writeTiff(Uint8List bytes, Uint8List packet) => _TiffDirectory(bytes).write(packet);
+
+  /// Extracts the XMP in a PNG iTXt payload, including compressed text.
+  ///
+  /// Returns null for other keywords or missing fields. Invalid compression
+  /// and payloads exceeding [maximumBytes] raise [FormatException].
+  static Uint8List? fromPngText(Uint8List payload, {int maximumBytes = PhotoMetadata.maximumPacketBytes}) => _pngText(payload, maximumBytes);
+
   /// Combines standard and reassembled Extended XMP from the same image.
   ///
   /// The container reader must validate chunk offsets and the extension ID.
@@ -52,11 +74,19 @@ abstract final class XmpMetadataCodec {
     Uint8List? exifPacket,
     Uint8List? iptcPacket,
     Uint8List? xmpPacket,
+  }) => _read(exifPacket: exifPacket, iptcPacket: iptcPacket, xmpPacket: xmpPacket);
+
+  /// Combines packet data with optional capture fields from a TIFF directory.
+  static PhotoMetadata _read({
+    Uint8List? exifPacket,
+    Uint8List? iptcPacket,
+    Uint8List? xmpPacket,
+    ExifMetadataValues? capture,
   }) {
     _checkSize(exifPacket);
     _checkSize(iptcPacket);
     _checkSize(xmpPacket);
-    final ExifMetadataValues exif = ExifMetadataCodec.decode(exifPacket);
+    final ExifMetadataValues exif = capture ?? ExifMetadataCodec.decode(exifPacket);
     final IptcMetadataValues iptc = IptcMetadataCodec.decode(iptcPacket);
     final _XmpPacket? xmp = _XmpPacket.parse(xmpPacket);
 
@@ -118,6 +148,18 @@ abstract final class XmpMetadataCodec {
     int? height,
     double? dpi,
     bool replaceMalformed = false,
+  }) => _synchronize(metadata, creatorTool: creatorTool, titleFallback: titleFallback, width: width, height: height, dpi: dpi, replaceMalformed: replaceMalformed);
+
+  /// Also accepts capture fields stored directly in a TIFF image directory.
+  static PhotoMetadata _synchronize(
+    PhotoMetadata metadata, {
+    String? creatorTool,
+    String? titleFallback,
+    int? width,
+    int? height,
+    double? dpi,
+    bool replaceMalformed = false,
+    ExifMetadataValues? capture,
   }) {
     if ((width != null && width <= 0) || (height != null && height <= 0) || (dpi != null && (!dpi.isFinite || dpi <= 0))) {
       throw ArgumentError('Image dimensions and resolution must be positive and finite.');
@@ -147,7 +189,7 @@ abstract final class XmpMetadataCodec {
     }
     // Empty overrides keep a cleared field from reappearing on the next import.
     final IptcMetadataValues iptc = IptcMetadataCodec.decode(metadata.iptcPacket);
-    final ExifMetadataValues exif = ExifMetadataCodec.decode(metadata.exifPacket);
+    final ExifMetadataValues exif = capture ?? ExifMetadataCodec.decode(metadata.exifPacket);
     final String? captured = (packet.text('exif:DateTimeOriginal') ?? packet.text('xmp:CreateDate'))?.trim();
     if (metadata.capturedAt != ExifMetadataCodec.parseDate(captured ?? '') || (captured == null && exif.capturedAt != null)) {
       final String date = metadata.capturedAt?.toIso8601String() ?? '';

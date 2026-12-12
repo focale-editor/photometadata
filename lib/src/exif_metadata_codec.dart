@@ -15,6 +15,9 @@ typedef ExifMetadataValues = ({
   String lens,
 });
 
+/// Orientation and physical resolution used by a raster decoder.
+typedef ExifImageInfo = ({int orientation, double? horizontalPixelsPerInch, double? verticalPixelsPerInch});
+
 /// Reads camera, lens and exposure fields from a TIFF or JPEG EXIF payload.
 abstract final class ExifMetadataCodec {
   /// Empty result used for absent and malformed packets.
@@ -29,11 +32,55 @@ abstract final class ExifMetadataCodec {
     lens: '',
   );
 
+  /// Whether a JPEG APP1 payload starts with the EXIF identifier.
+  static bool isJpegExif(Uint8List payload) => payload.length >= 6 && payload[0] == 0x45 && payload[1] == 0x78 && payload[2] == 0x69 && payload[3] == 0x66 && payload[4] == 0 && payload[5] == 0;
+
+  /// Reads display orientation and density without parsing capture fields.
+  ///
+  /// Accepts TIFF, JPEG EXIF and HEIF Exif payloads. Missing or invalid
+  /// values default to normal orientation and unknown resolution.
+  static ExifImageInfo imageInfo(Uint8List? packet) {
+    const ExifImageInfo empty = (orientation: 1, horizontalPixelsPerInch: null, verticalPixelsPerInch: null);
+    final _ExifReader? reader = _ExifReader.tryCreate(packet);
+    if (reader == null) {
+      return empty;
+    }
+    try {
+      final Map<int, _ExifField> fields = reader.directory(reader.firstDirectory, displayOnly: true);
+
+      /// Reads a single unsigned short tag.
+      int? scalar(int tag) {
+        final _ExifField? field = fields[tag];
+        return field?.type == 3 && field?.count == 1 ? reader.unsigned(field) : null;
+      }
+
+      /// Converts a rational resolution in inches or centimetres to DPI.
+      double? density(int tag) {
+        final _ExifField? field = fields[tag];
+        if (field?.type != 5 || field?.count != 1) {
+          return null;
+        }
+        final double? value = reader.number(field);
+        return value == null ? null : value * (scalar(296) == 3 ? 2.54 : 1);
+      }
+
+      final int orientation = scalar(274) ?? 1;
+      return (orientation: orientation >= 1 && orientation <= 8 ? orientation : 1, horizontalPixelsPerInch: density(282), verticalPixelsPerInch: density(283));
+    } on FormatException {
+      return empty;
+    }
+  }
+
   /// Reads IFD0 and its EXIF subdirectory, returning empty values on corruption.
   static ExifMetadataValues decode(Uint8List? packet) {
     if (packet != null && packet.lengthInBytes > PhotoMetadata.maximumPacketBytes) {
       return _empty;
     }
+    return _decode(packet);
+  }
+
+  /// Reads just the referenced fields, including in large TIFF images.
+  static ExifMetadataValues _decode(Uint8List? packet) {
     final _ExifReader? reader = _ExifReader.tryCreate(packet);
     if (reader == null) {
       return _empty;
@@ -183,7 +230,12 @@ final class _ExifReader {
     if (packet == null || packet.lengthInBytes < 8) {
       return null;
     }
-    final int baseOffset = packet.lengthInBytes >= 14 && ascii.decode(packet.sublist(0, 6), allowInvalid: true) == 'Exif\u0000\u0000' ? 6 : 0;
+    int baseOffset = ExifMetadataCodec.isJpegExif(packet) ? 6 : 0;
+    // A HEIF Exif item prefixes the TIFF header with a big-endian offset
+    // measured from the end of the offset itself.
+    if (baseOffset == 0 && packet[0] != 0x49 && packet[0] != 0x4d) {
+      baseOffset = 4 + ByteData.sublistView(packet).getUint32(0);
+    }
     if (packet.lengthInBytes - baseOffset < 8) {
       return null;
     }
@@ -213,18 +265,21 @@ final class _ExifReader {
   }
 
   /// Reads one TIFF directory keyed by tag identifier.
-  Map<int, _ExifField> directory(int relativeOffset) {
+  Map<int, _ExifField> directory(int relativeOffset, {bool displayOnly = false}) {
     final int offset = baseOffset + relativeOffset;
     _ensure(offset, 2);
     final int count = data.getUint16(offset, endian);
-    if (count > 4096) {
+    if (!displayOnly && count > 4096) {
       throw const FormatException('EXIF directory is too large');
     }
-    _ensure(offset + 2, count * 12 + 4);
+    _ensure(offset + 2, count * 12 + (displayOnly ? 0 : 4));
     final Map<int, _ExifField> fields = {};
     for (int index = 0; index < count; index++) {
       final int entry = offset + 2 + index * 12;
       final int tag = data.getUint16(entry, endian);
+      if (displayOnly && tag != 274 && tag != 282 && tag != 283 && tag != 296) {
+        continue;
+      }
       final int type = data.getUint16(entry + 2, endian);
       final int valueCount = data.getUint32(entry + 4, endian);
       final int? typeSize = _typeSizes[type];
@@ -341,3 +396,6 @@ final class _ExifField {
     required this.offset,
   });
 }
+
+/// Reads capture fields in place without retaining the TIFF image as EXIF.
+ExifMetadataValues readTiffCapture(Uint8List bytes) => ExifMetadataCodec._decode(bytes);

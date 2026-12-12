@@ -2,7 +2,42 @@
 
 [PhotoMetadata](../README.md) · [Example](../example/photometadata_example.dart)
 
-## Inputs
+## Files and byte buffers
+
+`PhotoMetadata.readFile(path)` and `PhotoMetadata.fromBytes(bytes)` detect
+the format from the data. The file methods require Dart IO. The byte methods
+also work with JavaScript and WebAssembly.
+
+| Format | Read | Write |
+| --- | --- | --- |
+| JPEG | APP1 EXIF, standard and Extended XMP, Photoshop APP13 IPTC | APP1 XMP, split into extensions when needed |
+| PNG | eXIf and compressed or plain XMP iTXt | Uncompressed XMP iTXt with CRC |
+| WebP | EXIF and XMP RIFF chunks | XMP with VP8X flags, including simple VP8 and VP8L inputs |
+| Classic TIFF | First image directory, EXIF subdirectory, IPTC and XMP | Tag 700 in the first directory, preserving strip, tile and page offsets |
+| XMP sidecar | UTF-8 RDF/XML | UTF-8 RDF/XML |
+
+Use `PhotoMetadata.updateFile(path, (photo) => photo.copyWith(rating: 5))`
+for a partial edit. `metadata.writeFile(path)` and `metadata.writeBytes(bytes)`
+replace **all** editable values. Existing private XMP properties come from
+the target. If the target has no packet, the supplied XMP is retained.
+Original EXIF and IPTC bytes stay in the image. TIFF capture tags are read
+in place and the image itself is never copied into `exifPacket`.
+
+Both file writers accept `outputPath` for a copy in the original format.
+An existing destination will be replaced. A missing `.xmp` passed directly
+to `writeFile` creates a new sidecar. A temporary file beside the destination
+is flushed before replacement. Symbolic links are refused as destinations.
+Allow memory for the encoded input and output and disk space for staging.
+Replacement can change file identity, permissions and filesystem attributes.
+Coordinate concurrent writers externally.
+
+The reader checks metadata framing without validating the compressed pixel
+stream. It rejects unsupported formats, including BigTIFF. A damaged or
+incomplete Extended XMP sequence fails the edit. The classic TIFF writer may
+leave unreferenced data from an old directory. Use a separate redaction
+workflow when removing sensitive information.
+
+## Individual packets
 
 Pass each raw payload as a `Uint8List` to `XmpMetadataCodec.fromPackets`.
 A file reader handles JPEG segments, PNG chunks, TIFF tags and other framing.
@@ -10,7 +45,7 @@ An XMP sidecar can be read directly as bytes.
 
 | Argument | Payload |
 | --- | --- |
-| `exifPacket` | TIFF header in either byte order, optionally preceded by the six-byte JPEG `Exif\0\0` identifier |
+| `exifPacket` | TIFF header in either byte order, optionally preceded by the six-byte JPEG `Exif\0\0` identifier, or a HEIF Exif item with its four-byte TIFF offset |
 | `iptcPacket` | IPTC-IIM records with short or extended lengths, outside any Photoshop resource wrapper |
 | `xmpPacket` | UTF-8 RDF/XML, optionally wrapped in `x:xmpmeta` and packet processing instructions |
 
