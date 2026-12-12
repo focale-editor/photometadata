@@ -14,8 +14,9 @@ abstract final class XmpMetadataCodec {
   /// Combines standard and reassembled Extended XMP from the same image.
   ///
   /// The container reader must validate chunk offsets and the extension ID.
-  /// If either packet is malformed, the other packet takes precedence. If the
-  /// combined result exceeds the size limit, the extension is retained alone.
+  /// If either packet is malformed, the other packet takes precedence.
+  /// A standard packet containing only a pointer yields the complete extension.
+  /// Otherwise, if the merged data exceeds the limit, the standard packet wins.
   static Uint8List? mergeExtendedPackets({
     Uint8List? standardPacket,
     Uint8List? extendedPacket,
@@ -37,10 +38,10 @@ abstract final class XmpMetadataCodec {
       return extendedPacket;
     }
     if (!standard.append(extended)) {
-      return extendedPacket;
+      return standardPacket;
     }
     final Uint8List merged = standard.encode();
-    return merged.lengthInBytes <= PhotoMetadata.maximumPacketBytes ? merged : extendedPacket;
+    return merged.lengthInBytes <= PhotoMetadata.maximumPacketBytes ? merged : standardPacket;
   }
 
   /// Reads original packets, preferring XMP to IPTC descriptions and EXIF capture data.
@@ -59,17 +60,19 @@ abstract final class XmpMetadataCodec {
     final IptcMetadataValues iptc = IptcMetadataCodec.decode(iptcPacket);
     final _XmpPacket? xmp = _XmpPacket.parse(xmpPacket);
 
+    /// Reads an XMP property, or [fallback] when it is absent or too long.
     String text(String key, [String fallback = '']) {
       final String? value = xmp?.text(key);
       return value == null || value.length > PhotoMetadata.maximumTextLength ? fallback : value;
     }
 
+    /// Reads a positive XMP number. An empty property clears [fallback].
     double? number(String key, double? fallback) {
-      final String? raw = xmp?.text(key);
+      final String? raw = xmp?.text(key)?.trim();
       return raw == '' ? null : _parseNumber(raw ?? '') ?? fallback;
     }
 
-    final String? date = xmp?.text('exif:DateTimeOriginal') ?? xmp?.text('xmp:CreateDate');
+    final String? date = (xmp?.text('exif:DateTimeOriginal') ?? xmp?.text('xmp:CreateDate'))?.trim();
     return PhotoMetadata(
       title: text('dc:title', iptc.title),
       author: text('dc:creator', text('pdf:Creator', iptc.author)),
@@ -90,7 +93,7 @@ abstract final class XmpMetadataCodec {
       aperture: number('exif:FNumber', exif.aperture),
       iso: number('exif:ISOSpeedRatings', exif.iso),
       focalLength: number('exif:FocalLength', exif.focalLength),
-      rating: int.tryParse(text('xmp:Rating'))?.clamp(-1, 5) ?? 0,
+      rating: _parseRating(text('xmp:Rating').trim()),
       exifPacket: exifPacket,
       iptcPacket: iptcPacket,
       xmpPacket: xmpPacket,
@@ -138,14 +141,14 @@ abstract final class XmpMetadataCodec {
     }
     if (dpi != null) {
       packet
-        ..set('tiff:XResolution', _number(dpi))
-        ..set('tiff:YResolution', _number(dpi))
+        ..set('tiff:XResolution', _rational(dpi))
+        ..set('tiff:YResolution', _rational(dpi))
         ..set('tiff:ResolutionUnit', '2');
     }
     // Empty overrides keep a cleared field from reappearing on the next import.
     final IptcMetadataValues iptc = IptcMetadataCodec.decode(metadata.iptcPacket);
     final ExifMetadataValues exif = ExifMetadataCodec.decode(metadata.exifPacket);
-    final String? captured = packet.text('exif:DateTimeOriginal') ?? packet.text('xmp:CreateDate');
+    final String? captured = (packet.text('exif:DateTimeOriginal') ?? packet.text('xmp:CreateDate'))?.trim();
     if (metadata.capturedAt != ExifMetadataCodec.parseDate(captured ?? '') || (captured == null && exif.capturedAt != null)) {
       final String date = metadata.capturedAt?.toIso8601String() ?? '';
       packet
@@ -163,10 +166,10 @@ abstract final class XmpMetadataCodec {
       ..set('tiff:Make', metadata.cameraMake, writeEmpty: exif.cameraMake.isNotEmpty)
       ..set('tiff:Model', metadata.cameraModel, writeEmpty: exif.cameraModel.isNotEmpty)
       ..set('aux:Lens', metadata.lens, writeEmpty: exif.lens.isNotEmpty || packet.text('exifEX:LensModel') != null)
-      ..set('exif:ExposureTime', _number(metadata.exposureSeconds), writeEmpty: exif.exposureSeconds != null)
-      ..set('exif:FNumber', _number(metadata.aperture), writeEmpty: exif.aperture != null)
+      ..set('exif:ExposureTime', _rational(metadata.exposureSeconds, current: packet.text('exif:ExposureTime')), writeEmpty: exif.exposureSeconds != null)
+      ..set('exif:FNumber', _rational(metadata.aperture, current: packet.text('exif:FNumber')), writeEmpty: exif.aperture != null)
       ..set('exif:ISOSpeedRatings', _number(metadata.iso), writeEmpty: exif.iso != null)
-      ..set('exif:FocalLength', _number(metadata.focalLength), writeEmpty: exif.focalLength != null)
+      ..set('exif:FocalLength', _rational(metadata.focalLength, current: packet.text('exif:FocalLength')), writeEmpty: exif.focalLength != null)
       ..set('dc:title', metadata.title.isEmpty ? titleFallback ?? '' : metadata.title, writeEmpty: iptc.title.isNotEmpty)
       ..set('dc:creator', metadata.author, writeEmpty: iptc.author.isNotEmpty || packet.text('pdf:Creator') != null)
       ..set('dc:description', metadata.description, writeEmpty: iptc.description.isNotEmpty)
@@ -196,6 +199,45 @@ abstract final class XmpMetadataCodec {
     return result.isFinite && result > 0 ? result : null;
   }
 
-  /// Avoids rounding a short exposure to zero or writing an integral ISO with a decimal point.
+  /// Reads XMP's real rating, rounded and limited to the supported range.
+  static int _parseRating(String value) {
+    final double? rating = double.tryParse(value);
+    return rating == null || !rating.isFinite ? 0 : rating.round().clamp(-1, 5);
+  }
+
+  /// Writes an integral value such as an ISO speed without a decimal point.
   static String _number(double? value) => value?.toString().replaceFirst(RegExp(r'\.0$'), '') ?? '';
+
+  /// Writes an XMP rational, such as `1/250` for an exposure or `14/5` for an f-number.
+  ///
+  /// [current] is kept when it already spells the same value, so an unchanged
+  /// `28/10` is not rewritten. Values are rounded to six decimals, and very
+  /// large values keep a decimal spelling, which [fromPackets] also accepts.
+  static String _rational(double? value, {String? current}) {
+    if (value == null) {
+      return '';
+    }
+    if (current != null && _parseNumber(current) == value) {
+      return current;
+    }
+    if (value >= 1e9) {
+      return _number(value);
+    }
+    if (value < 1) {
+      final double inverse = 1 / value;
+      if (inverse <= 0xffffffff && (inverse - inverse.round()).abs() <= inverse * 1e-9) {
+        return '1/${inverse.round()}';
+      }
+    }
+    int denominator = 1;
+    while (denominator < 1000000 && (value * denominator - (value * denominator).round()).abs() > 1e-9 * denominator) {
+      denominator *= 10;
+    }
+    final int numerator = (value * denominator).round();
+    if (numerator == 0) {
+      return _number(value);
+    }
+    final int divisor = numerator.gcd(denominator);
+    return '${numerator ~/ divisor}/${denominator ~/ divisor}';
+  }
 }

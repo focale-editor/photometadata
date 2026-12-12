@@ -23,6 +23,15 @@ first nonempty value of each other supported dataset.
 The XMP reader resolves properties by namespace URI. The prefixes in this table
 are conventional. XMP takes precedence over the fallback column.
 
+XMP text is read exactly, including leading and trailing spaces, so a value
+survives a round trip unchanged. A value made only of whitespace, such as the
+indentation of a pretty-printed packet, reads as empty. Keywords are trimmed,
+and EXIF and IPTC strings lose the padding their formats add.
+
+Capture dates must be valid calendar dates. The `0000:00:00 00:00:00`
+placeholder that cameras write for an unknown date, and fields out of range
+such as a thirteenth month, read as no date rather than a shifted one.
+
 | Value | XMP property | Fallback |
 | --- | --- | --- |
 | Title | `dc:title` | IPTC 2:5 |
@@ -37,7 +46,7 @@ are conventional. XMP takes precedence over the fallback column.
 | Capture date | `exif:DateTimeOriginal` | `xmp:CreateDate`, EXIF DateTimeOriginal |
 | Exposure in seconds, aperture | `exif:ExposureTime`, `exif:FNumber` | EXIF ExposureTime and FNumber |
 | ISO, focal length in millimeters | `exif:ISOSpeedRatings`, `exif:FocalLength` | EXIF ISOSpeedRatings and FocalLength |
-| Rating | `xmp:Rating` | 0 for unrated, −1 for rejected, 1–5 stars |
+| Rating | `xmp:Rating`, rounded to the nearest whole star | 0 for unrated, −1 for rejected, 1–5 stars |
 
 ## Editing and saving
 
@@ -50,6 +59,10 @@ are conventional. XMP takes precedence over the fallback column.
    `height` only after orienting the pixels for display. This sets XMP
    orientation to 1. The optional `dpi` applies to both axes.
 
+Exposure time, aperture, focal length and resolution are written as XMP
+rationals, such as `1/250` or `14/5`. An existing value that already spells
+the same number, such as `28/10`, is left as it is.
+
 The writer updates attributes or child elements on the photographed resource.
 It changes the default language in localized text, the first creator in a
 sequence and the items in the keyword bag. It keeps other translations,
@@ -57,6 +70,10 @@ additional creators, private namespaces and nested vendor data. For legacy
 packets with duplicate properties, the last definition supplies the value and
 an edit updates all corresponding definitions. XML spacing, entity spelling
 and attribute quoting may change.
+
+Older Adobe applications name the photographed resource with
+`rdf:about="uuid:…"`. The reader accepts these descriptions, and properties
+added by an edit reuse the same name, so the packet keeps a single subject.
 
 EXIF maker notes and IPTC records are never rewritten by XMP synchronization.
 `ExifMetadataCodec.normalizeRenderedPixels` is a separate export operation.
@@ -67,7 +84,9 @@ For JPEG Extended XMP, validate the extension identifier, offsets and chunk
 coverage in the container reader before calling `mergeExtendedPackets`.
 The merger carries inherited namespaces into the result and removes the
 standard extension link. If either packet is unreadable, it uses the other.
-If the combined packet is too large, it keeps the extension alone.
+When the standard packet only points to the extension, the extension is
+returned unchanged. If both packets hold properties and their combined size
+exceeds the limit, only the standard packet is kept.
 
 ## Limits and failure handling
 

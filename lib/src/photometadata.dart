@@ -9,6 +9,9 @@ part 'photometadata_json.dart';
 /// Stores editable authorship, location, capture, and original metadata packets.
 @immutable
 final class PhotoMetadata with Equatable {
+  /// Canonical empty metadata value.
+  static const PhotoMetadata empty = PhotoMetadata._empty();
+
   /// Largest individual EXIF, IPTC, or XMP packet retained by a document.
   static const int maximumPacketBytes = 4 * 1024 * 1024;
 
@@ -223,8 +226,8 @@ final class PhotoMetadata with Equatable {
       iptcPacket = null,
       xmpPacket = null;
 
-  /// Canonical empty metadata value.
-  static const PhotoMetadata empty = PhotoMetadata._empty();
+  /// Reads bounded descriptive values independently of their file container.
+  factory PhotoMetadata.fromJson(Object? value) => _PhotoMetadataJson.fromJson(value);
 
   /// Whether no authored field or source packet is present.
   bool get isEmpty =>
@@ -393,9 +396,6 @@ final class PhotoMetadata with Equatable {
       throw ArgumentError.value(value, name, 'Must be finite and positive');
     }
   }
-
-  /// Reads bounded descriptive values independently of their file container.
-  factory PhotoMetadata.fromJson(Object? value) => _PhotoMetadataJson.fromJson(value);
 
   /// Encodes nonempty metadata, including preserved binary packets.
   Map<String, Object?>? toJson() => _PhotoMetadataJson.toJson(this);

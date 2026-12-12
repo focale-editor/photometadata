@@ -40,6 +40,25 @@ void main() {
     });
   }
 
+  test('rejects placeholder and out-of-range capture dates instead of shifting them', () {
+    check(ExifMetadataCodec.parseDate('2026:03:04 15:06:07')).equals(DateTime(2026, 3, 4, 15, 6, 7));
+    check(ExifMetadataCodec.parseDate('2026-03-04T15:06:07Z')).equals(DateTime.utc(2026, 3, 4, 15, 6, 7));
+    check(ExifMetadataCodec.parseDate('2026-03-04T15:06+02:00')).equals(DateTime.utc(2026, 3, 4, 13, 6));
+    for (final String invalid in [
+      '0000:00:00 00:00:00',
+      '2026:13:01 00:00:00',
+      '2026:02:30 00:00:00',
+      '2026:03:04 24:00:00',
+      '2026:03:04 nonsense',
+      '2026:03-04 15:06:07',
+      '2026-02-30',
+      '    :  :     :  :  ',
+      '',
+    ]) {
+      check(because: invalid, ExifMetadataCodec.parseDate(invalid)).isNull;
+    }
+  });
+
   test('ignores zero and invalid fractions without losing valid metadata', () {
     final Uint8List bytes = _exif(Endian.big);
     ByteData.sublistView(bytes)

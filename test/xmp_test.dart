@@ -179,6 +179,55 @@ void main() {
     check(XmpMetadataCodec.fromPackets(xmpPacket: edited.xmpPacket).title).equals('Snow');
   });
 
+  test('keeps spaces inside literals but ignores formatting whitespace', () {
+    final PhotoMetadata read = _read(
+      '<r:Description x:Rating=" 4 " e:FNumber=" 28/10 "><d:title>\n  <r:Alt>\n    <r:li xml:lang="x-default">  Centered  </r:li>\n  </r:Alt>\n</d:title>'
+      '<p:City xmlns:p="http://ns.adobe.com/photoshop/1.0/">\n  </p:City></r:Description>',
+    );
+    check(read.title).equals('  Centered  ');
+    check(read.city).equals('');
+    check(read.rating).equals(4);
+    check(read.aperture).equals(2.8);
+    final PhotoMetadata written = XmpMetadataCodec.synchronize(PhotoMetadata(title: ' padded ', city: 'trailing '));
+    check(XmpMetadataCodec.fromPackets(xmpPacket: written.xmpPacket)).equals(written);
+  });
+
+  test('reads real ratings and writes capture values as XMP rationals', () {
+    check(_read('<r:Description x:Rating="4.0"/>').rating).equals(4);
+    check(_read('<r:Description x:Rating="NaN"/>').rating).equals(0);
+    final PhotoMetadata edited = XmpMetadataCodec.synchronize(PhotoMetadata(exposureSeconds: 1 / 250, aperture: 2.8, focalLength: 50, iso: 100), dpi: 72);
+    final String xml = utf8.decode(edited.xmpPacket!);
+    check(xml)
+      ..contains('ExposureTime="1/250"')
+      ..contains('FNumber="14/5"')
+      ..contains('FocalLength="50/1"')
+      ..contains('XResolution="72/1"')
+      ..contains('<rdf:li>100</rdf:li>');
+    final PhotoMetadata read = XmpMetadataCodec.fromPackets(xmpPacket: edited.xmpPacket);
+    check(read.exposureSeconds).equals(1 / 250);
+    check(read.aperture).equals(2.8);
+    check(read.focalLength).equals(50);
+    final PhotoMetadata adobe = _read('<r:Description e:FNumber="28/10" e:ExposureTime="0.3"/>');
+    final String unchanged = utf8.decode(XmpMetadataCodec.synchronize(adobe).xmpPacket!);
+    check(unchanged).contains('e:FNumber="28/10"');
+    check(unchanged).contains('e:ExposureTime="0.3"');
+  });
+
+  test('keeps a small finite exposure when its reciprocal overflows', () {
+    final PhotoMetadata source = PhotoMetadata(exposureSeconds: 1e-310);
+    final PhotoMetadata written = XmpMetadataCodec.synchronize(source);
+    check(XmpMetadataCodec.fromPackets(xmpPacket: written.xmpPacket).exposureSeconds).equals(source.exposureSeconds);
+  });
+
+  test('keeps the standard packet when the merged result would be too large', () {
+    final Uint8List standard = _packet('<r:Description d:title="Standard"/>');
+    final Uint8List header = _packet('<r:Description v:large=""/>');
+    final Uint8List extension = _packet('<r:Description v:large="${'x' * (PhotoMetadata.maximumPacketBytes - header.length)}"/>');
+    check(extension.length).equals(PhotoMetadata.maximumPacketBytes);
+    final Uint8List result = XmpMetadataCodec.mergeExtendedPackets(standardPacket: standard, extendedPacket: extension)!;
+    check(result).deepEquals(standard);
+  });
+
   test('retains the usable packet when one part cannot be parsed', () {
     final Uint8List good = _packet('<r:Description x:Rating="4"/>');
     final Uint8List malformed = utf8.encode('<broken');

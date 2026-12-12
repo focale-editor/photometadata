@@ -190,13 +190,16 @@ final class _XmpPacket {
   }
 
   /// Reads the last definition, matching packets written by older editors.
+  ///
+  /// An RDF literal keeps its surrounding spaces. A value made only of
+  /// whitespace is the indentation of a pretty-printed packet and reads as empty.
   String? text(String key) {
     final XmlNode? node = _properties[_name(key)]?.lastOrNull;
     if (node == null) {
       return null;
     }
     if (node is XmlAttribute) {
-      return node.value.trim();
+      return _literal(node.value);
     }
     final XmlElement? container = _container(node);
     if (container == null) {
@@ -232,7 +235,10 @@ final class _XmpPacket {
   static XmlNode _target(XmlNode node) => node.getElement('value', namespaceUri: _namespaces['rdf']) ?? node;
 
   /// Reads direct text, excluding qualifiers and comments.
-  static String _value(XmlNode node) => _target(node).children.where(_isText).map((child) => child.value).join().trim();
+  static String _value(XmlNode node) => _literal(_target(node).children.where(_isText).map((child) => child.value).join());
+
+  /// Keeps a literal exactly, except formatting whitespace with no other content.
+  static String _literal(String value) => value.trim().isEmpty ? '' : value;
 
   /// Whether this node carries character data.
   static bool _isText(XmlNode node) => node is XmlText || node is XmlCDATA;

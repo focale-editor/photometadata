@@ -20,6 +20,9 @@ typedef IptcMetadataValues = ({
 
 /// Reads common editable IPTC-IIM datasets without interpreting image pixels.
 abstract final class IptcMetadataCodec {
+  /// Supported application datasets, excluding arbitrary binary data.
+  static const Set<int> _datasets = {5, 25, 80, 90, 95, 101, 105, 110, 115, 116, 120};
+
   /// Reads application-record fields and ignores malformed trailing datasets.
   static IptcMetadataValues decode(Uint8List? packet) {
     final Map<int, List<String>> values = {};
@@ -59,6 +62,7 @@ abstract final class IptcMetadataCodec {
       }
     }
 
+    /// Returns the first value of [dataset], or an empty string.
     String first(int dataset) => values[dataset]?.firstOrNull ?? '';
     return (
       title: first(5),
@@ -74,9 +78,6 @@ abstract final class IptcMetadataCodec {
       author: first(80),
     );
   }
-
-  /// Supported application datasets, excluding arbitrary binary data.
-  static const Set<int> _datasets = {5, 25, 80, 90, 95, 101, 105, 110, 115, 116, 120};
 
   /// Uses Latin-1 for legacy text that is not valid UTF-8.
   static String _text(Uint8List bytes) {

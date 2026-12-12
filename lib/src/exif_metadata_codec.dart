@@ -17,6 +17,18 @@ typedef ExifMetadataValues = ({
 
 /// Reads camera, lens and exposure fields from a TIFF or JPEG EXIF payload.
 abstract final class ExifMetadataCodec {
+  /// Empty result used for absent and malformed packets.
+  static const ExifMetadataValues _empty = (
+    aperture: null,
+    cameraMake: '',
+    cameraModel: '',
+    capturedAt: null,
+    exposureSeconds: null,
+    focalLength: null,
+    iso: null,
+    lens: '',
+  );
+
   /// Reads IFD0 and its EXIF subdirectory, returning empty values on corruption.
   static ExifMetadataValues decode(Uint8List? packet) {
     if (packet != null && packet.lengthInBytes > PhotoMetadata.maximumPacketBytes) {
@@ -102,39 +114,46 @@ abstract final class ExifMetadataCodec {
     return normalized;
   }
 
-  /// Empty result used for absent and malformed packets.
-  static const ExifMetadataValues _empty = (
-    aperture: null,
-    cameraMake: '',
-    cameraModel: '',
-    capturedAt: null,
-    exposureSeconds: null,
-    focalLength: null,
-    iso: null,
-    lens: '',
-  );
-
   /// Parses EXIF's fixed date-time spelling or an ISO 8601 date-time.
+  ///
+  /// Returns `null` for the zero placeholder that cameras write when the date
+  /// is unknown, and for out-of-range fields that [DateTime] would otherwise
+  /// carry into the following month or year.
   static DateTime? parseDate(String value) {
-    final RegExpMatch? match = RegExp(
-      r'^(\d{4}):(\d{2}):(\d{2}) (\d{2}):(\d{2}):(\d{2})$',
-    ).firstMatch(value);
+    final RegExpMatch? match = RegExp(r'^(\d{4})[:-](\d{2})[:-](\d{2})(?:[ T](\d{2}):(\d{2})(?::(\d{2}))?)?').firstMatch(value);
     if (match == null) {
-      return DateTime.tryParse(value);
+      return null;
     }
-    return DateTime(
-      int.parse(match[1]!),
-      int.parse(match[2]!),
-      int.parse(match[3]!),
-      int.parse(match[4]!),
-      int.parse(match[5]!),
-      int.parse(match[6]!),
-    );
+    final int year = int.parse(match[1]!);
+    final int month = int.parse(match[2]!);
+    final int day = int.parse(match[3]!);
+    final int hour = int.parse(match[4] ?? '0');
+    final int minute = int.parse(match[5] ?? '0');
+    final int second = int.parse(match[6] ?? '0');
+    if (year == 0 || month < 1 || month > 12 || day < 1 || day > DateTime(year, month + 1, 0).day || hour > 23 || minute > 59 || second > 59) {
+      return null;
+    }
+    if (value[4] == ':') {
+      if (value.length != 19 || match.end != value.length || value[7] != ':' || value[10] != ' ') {
+        return null;
+      }
+      return DateTime(year, month, day, hour, minute, second);
+    }
+    return DateTime.tryParse(value);
   }
 }
 
 /// Bounds-checked TIFF directory reader used by [ExifMetadataCodec].
 final class _ExifReader {
+  /// Storage width of the TIFF field types understood by this reader.
+  static const Map<int, int> _typeSizes = {
+    1: 1,
+    2: 1,
+    3: 2,
+    4: 4,
+    5: 8,
+  };
+
   /// Complete EXIF packet.
   final Uint8List bytes;
 
@@ -302,15 +321,6 @@ final class _ExifReader {
       throw const FormatException('EXIF offset exceeds its packet');
     }
   }
-
-  /// Storage width of the TIFF field types understood by this reader.
-  static const Map<int, int> _typeSizes = {
-    1: 1,
-    2: 1,
-    3: 2,
-    4: 4,
-    5: 8,
-  };
 }
 
 /// Location and representation of one EXIF field value.

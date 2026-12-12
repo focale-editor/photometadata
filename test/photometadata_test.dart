@@ -98,7 +98,7 @@ void main() {
     final String xml = utf8.decode(output.xmpPacket!);
     check(xml.contains('CreatorTool')).isFalse;
     check(xml).contains('tiff:Orientation="1"');
-    check(xml).contains('tiff:XResolution="300"');
+    check(xml).contains('tiff:XResolution="300/1"');
     check(XmpMetadataCodec.fromPackets(xmpPacket: output.xmpPacket).title).equals('Fallback');
     check(() => XmpMetadataCodec.synchronize(input, dpi: double.infinity)).throws<ArgumentError>();
     check(() => XmpMetadataCodec.synchronize(input, height: -1)).throws<ArgumentError>();
