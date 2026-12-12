@@ -1,0 +1,36 @@
+name: photometadata
+description: Read EXIF, IPTC-IIM and XMP in pure Dart. Edit XMP while preserving unknown properties, localized text and original camera and agency packets.
+version: 0.1.0
+homepage: https://github.com/focale-editor/photometadata
+repository: https://github.com/focale-editor/photometadata
+
+topics:
+  - photography
+  - metadata
+  - exif
+  - iptc
+  - xmp
+
+screenshots:
+  - description: 'PhotoMetadata package illustration. A tag and a camera aperture.'
+    path: screenshots/overview.png
+
+environment:
+  sdk: '>=3.13.0 <4.0.0'
+
+dependencies:
+  equatable: ^3.0.0
+  meta: ^1.19.0
+  xml: ^7.0.1
+
+dev_dependencies:
+  checks: ^0.4.0
+  lints: ^6.1.0
+  test: ^1.32.0
+  release: ^0.2.0
+
+release:
+  changelog:
+    header: '# 📰 PhotoMetadata changelog'
+    defaultIgnoredTypes: ['test']
+    defaultIgnoredScopes: ['repo', 'docs', 'version', 'deps', 'tools']
