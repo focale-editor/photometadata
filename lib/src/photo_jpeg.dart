@@ -15,16 +15,13 @@ final class JpegMetadataReader {
   /// Largest permitted size of any one packet after assembly.
   final int maximumBytes;
 
-  /// Complete EXIF payload including the six-byte JPEG identifier.
-  Uint8List? get exif => _exif;
+  /// Backing value of [exif].
   Uint8List? _exif;
 
-  /// Raw IIM bytes from Photoshop resource 0x0404.
-  Uint8List? get iptc => _iptc;
+  /// Backing value of [iptc].
   Uint8List? _iptc;
 
-  /// Standard XMP without the JPEG identifier.
-  Uint8List? get xmp => _xmp;
+  /// Backing value of [xmp].
   Uint8List? _xmp;
 
   /// Fragments indexed by byte offset in the complete packet.
@@ -43,6 +40,15 @@ final class JpegMetadataReader {
   JpegMetadataReader({this.maximumBytes = PhotoMetadata.maximumPacketBytes}) {
     RangeError.checkNotNegative(maximumBytes, 'maximumBytes');
   }
+
+  /// Complete EXIF payload including the six-byte JPEG identifier.
+  Uint8List? get exif => _exif;
+
+  /// Raw IIM bytes from Photoshop resource 0x0404.
+  Uint8List? get iptc => _iptc;
+
+  /// Standard XMP without the JPEG identifier.
+  Uint8List? get xmp => _xmp;
 
   /// Reads a marker payload without the prefix, marker code or length.
   ///

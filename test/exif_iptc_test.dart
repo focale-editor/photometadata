@@ -79,6 +79,33 @@ void main() {
     }
   });
 
+  test('converts resolution units and ignores a resolution without unit', () {
+    /// Builds a big-endian root directory with a horizontal resolution of 300 and [unit].
+    Uint8List resolution(int unit) {
+      final Uint8List bytes = Uint8List(46);
+      ByteData.sublistView(bytes)
+        ..setUint16(0, 0x4d4d)
+        ..setUint16(2, 42)
+        ..setUint32(4, 8)
+        ..setUint16(8, 2)
+        ..setUint16(10, 282)
+        ..setUint16(12, 5)
+        ..setUint32(14, 1)
+        ..setUint32(18, 38)
+        ..setUint16(22, 296)
+        ..setUint16(24, 3)
+        ..setUint32(26, 1)
+        ..setUint16(30, unit)
+        ..setUint32(38, 300)
+        ..setUint32(42, 1);
+      return bytes;
+    }
+
+    check(ExifMetadataCodec.imageInfo(resolution(2)).horizontalPixelsPerInch).equals(300);
+    check(ExifMetadataCodec.imageInfo(resolution(3)).horizontalPixelsPerInch).equals(762);
+    check(ExifMetadataCodec.imageInfo(resolution(1)).horizontalPixelsPerInch).isNull;
+  });
+
   test('ignores zero and invalid fractions without losing valid metadata', () {
     final Uint8List bytes = _exif(Endian.big);
     ByteData.sublistView(bytes)

@@ -55,13 +55,17 @@ abstract final class ExifMetadataCodec {
       }
 
       /// Converts a rational resolution in inches or centimetres to DPI.
+      ///
+      /// A resolution without an absolute unit only gives the pixel aspect
+      /// ratio, so it yields no density.
       double? density(int tag) {
         final _ExifField? field = fields[tag];
-        if (field?.type != 5 || field?.count != 1) {
+        final int unit = scalar(296) ?? 2;
+        if (field?.type != 5 || field?.count != 1 || unit != 2 && unit != 3) {
           return null;
         }
         final double? value = reader.number(field);
-        return value == null ? null : value * (scalar(296) == 3 ? 2.54 : 1);
+        return value == null ? null : value * (unit == 3 ? 2.54 : 1);
       }
 
       final int orientation = scalar(274) ?? 1;
