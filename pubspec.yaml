@@ -1,6 +1,6 @@
 name: photometadata
 description: Read EXIF, IPTC-IIM and XMP in pure Dart. Edit XMP in JPEG, PNG, WebP, TIFF and sidecars while preserving pixels and unknown properties.
-version: 0.1.0
+version: 0.1.1
 homepage: https://github.com/focale-editor/photometadata
 repository: https://github.com/focale-editor/photometadata
 
