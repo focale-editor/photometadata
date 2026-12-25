@@ -128,7 +128,7 @@ final class JpegMetadataReader {
     }
     final Uint8List? standard = _xmp;
     if (verifyDigest
-        ? md5.convert(result).toString().toUpperCase() != guid || _XmpPacket.parse(standard)?.text('xmpNote:HasExtendedXMP')?.trim().toUpperCase() != guid
+        ? md5.hex(result).toUpperCase() != guid || _XmpPacket.parse(standard)?.text('xmpNote:HasExtendedXMP')?.trim().toUpperCase() != guid
         : standard != null && !String.fromCharCodes(standard).toUpperCase().contains(guid)) {
       throw const FormatException('JPEG Extended XMP does not match its standard packet');
     }
@@ -277,7 +277,7 @@ Iterable<Uint8List> _jpegSegments(Uint8List packet) sync* {
     yield _app1(_standard, packet);
     return;
   }
-  final String guid = md5.convert(packet).toString().toUpperCase();
+  final String guid = md5.hex(packet).toUpperCase();
   yield _app1(
     _standard,
     utf8.encode(

@@ -2,7 +2,7 @@ import 'dart:convert';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
-import 'package:crypto/crypto.dart';
+import 'package:hashlib/hashlib.dart' show md5;
 import 'package:photometadata/src/exif_metadata_codec.dart';
 import 'package:photometadata/src/iptc_metadata_codec.dart';
 import 'package:photometadata/src/photometadata.dart';

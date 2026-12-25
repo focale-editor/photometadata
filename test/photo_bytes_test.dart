@@ -42,6 +42,18 @@ void main() {
     check(output.sublist(30, source.length + 18)).deepEquals(source.sublist(12));
   });
 
+  test('uses the uppercase MD5 of the entire XMP packet in every JPEG segment', () {
+    final Uint8List packet = utf8.encode('<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">${' ' * 65536}</rdf:RDF>');
+    // Computed independently with md5sum.
+    const String guid = '496C35332F26F388DBFB40F6E16D0329';
+    final List<Uint8List> segments = XmpMetadataCodec.jpegSegments(packet).toList();
+    check(segments.length).equals(3);
+    check(utf8.decode(segments.first.sublist(4))).contains('xmpNote:HasExtendedXMP="$guid"');
+    for (final Uint8List segment in segments.skip(1)) {
+      check(latin1.decode(segment.sublist(4))).startsWith('http://ns.adobe.com/xmp/extension/\u0000$guid');
+    }
+  });
+
   test('edits an out-of-order extension and rejects gaps, overlap and tampering', () {
     final Uint8List source = sample('tiny.jpg');
     final PhotoMetadata large = XmpMetadataCodec.synchronize(PhotoMetadata(description: 'A' * 170000));

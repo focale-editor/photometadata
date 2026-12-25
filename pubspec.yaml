@@ -19,8 +19,8 @@ environment:
   sdk: '>=3.13.0 <4.0.0'
 
 dependencies:
-  crypto: ^3.0.8
   equatable: ^3.0.0
+  hashlib: ^4.2.5
   meta: ^1.19.0
   xml: ^7.0.1
   zcodec: '>=0.2.3 <0.3.0'
